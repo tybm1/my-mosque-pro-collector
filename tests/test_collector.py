@@ -443,3 +443,13 @@ def test_weekly_jumuah_refresh_does_not_lock_in_old_times(monkeypatch):
     f = P.refresh_jumuah(m, R(), date(2026, 11, 27))
     assert "jumuah_hash" not in f and "jumuah" not in f
     assert f["profile_checked_at"] is None and f["profile_hash"] is None
+
+
+def test_describe_answer_names_holding_pages():
+    from collector import fetch
+    body = b"<html><head><title>Robot Challenge\n Screen</title></head><body>wait</body></html>"
+    note = fetch.describe_answer(202, body, {"Server": "nginx"})
+    assert note == "HTTP 202, 1 KB, server nginx, title 'Robot Challenge Screen'"
+    fetch.answered["https://x.example/"] = note
+    assert fetch.answer_note("https://x.example/") == " [site sent: " + note + "]"
+    assert fetch.answer_note("https://never.example/") == ""

@@ -55,7 +55,7 @@ def read_url(url: str, mosque: dict, today: date, reader: Reader, seen: set, ren
     if fp in seen:
         return "unchanged", fp, {}, "", links
     if not has_times(text):
-        return "no_times", fp, {}, "page has no times in its text (may need a linked PDF)", links
+        return "no_times", fp, {}, "page has no times in its text (may need a linked PDF)" + fetch.answer_note(url), links
     out = reader.read(mosque, today, text=text)
     return ("ok" if out.get("has_jamaat") else "no_times"), fp, out.get("days", {}), out.get("note", ""), links
 
@@ -183,7 +183,7 @@ def process(src: dict, today: date, reader: Reader, store: Store, stats: dict) -
                 fields, note = ai_read(src, [url], today, reader, store, stats)
                 fields["recipe_status"] = "broken"
                 fields["recipe"] = {**recipe, "breaks": int(recipe.get("breaks") or 0) + 1}
-                note = f"recipe no longer fits ({e}); {note}"
+                note = f"recipe no longer fits ({e}){fetch.answer_note(src['url'])}; {note}"
         elif kind == "page_ai":
             fields, note = ai_read(src, [src["url"]], today, reader, store, stats)
         elif kind == "file_ai":

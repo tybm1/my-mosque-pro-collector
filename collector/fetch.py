@@ -23,6 +23,7 @@ _session.headers.update({"User-Agent": config.USER_AGENT, "Accept-Language": "en
 _robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
 _last_hit: dict[str, float] = {}
 final_url: dict[str, str] = {}    # url asked for → address it ended up at after redirects (site moved)
+answered: dict[str, str] = {}     # url → short note on the last answer (status, size, server, title) for failure messages
 _lock = threading.Lock()          # the collector checks several websites at once
 
 
@@ -98,7 +99,28 @@ def get(url: str) -> tuple[bytes, str, str]:
         break
     body = b"".join(chunks)
     ctype = r.headers.get("Content-Type", "").split(";")[0].strip().lower()
+    answered[url] = describe_answer(r.status_code, body, r.headers, r.url)
     return body, ctype, hashlib.sha256(body).hexdigest()
+
+
+def describe_answer(status: int, body: bytes, headers, url: str = "") -> str:
+    """One line about what the site sent, e.g. "HTTP 202, 1 KB, server nginx, title 'Robot Challenge'".
+    Only for messages: helps tell a site that changed from one that sent a holding/check page."""
+    import re
+    m = re.search(rb"<title[^>]*>(.{0,80}?)</title>", body[:20000], re.I | re.S)
+    title = m.group(1).decode("utf-8", "replace").strip() if m else ""
+    parts = [f"HTTP {status}", f"{max(1, len(body) // 1024)} KB"]
+    server = (headers.get("Server") or "")[:30] if headers else ""
+    if server:
+        parts.append(f"server {server}")
+    if title:
+        parts.append(f"title '{' '.join(title.split())[:60]}'")
+    return ", ".join(parts)
+
+
+def answer_note(url: str) -> str:
+    a = answered.get(url)
+    return f" [site sent: {a}]" if a else ""
 
 
 # ───────────── pages that only show times after JavaScript runs ─────────────
