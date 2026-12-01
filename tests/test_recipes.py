@@ -662,3 +662,22 @@ def test_outside_named_hijri_month_drops_stray_dates():
     # Gregorian-named files and plain files are left alone
     assert outside_named_hijri_month("https://x.org/uploads/November-2026.pdf", days) == []
     assert outside_named_hijri_month("https://x.org/timetable.pdf", days) == []
+
+
+def test_ai_call_limit_does_not_count_as_a_site_failure(monkeypatch):
+    """A run that runs out of AI calls must not push a site towards being disabled."""
+    from collector import run
+
+    class CappedReader(FakeReader):
+        def read(self, *a, **k):
+            raise RuntimeError("AI call limit for this run reached")
+        ask = read
+
+    pages = {"https://m.org/prayer-times": b"<html><body><p>Fajr 05:39 jamaat 06:15, Dhuhr 12:44 / 13:30, Asr 15:33 / 16:00, Maghrib 18:05, Isha 19:29 / 19:45</p></body></html>"}
+    monkeypatch.setattr(fetch, "get", lambda url: (pages[url], "text/html", "h"))
+    store = FakeStore()
+    src = {"id": 9, "url": "https://m.org/prayer-times", "recipe": {"kind": "page_ai"}, "recipe_status": "ok",
+           "fail_count": 13, "last_hash": None, "mosques": LONDON}
+    line = run.process(src, TODAY, CappedReader(None, {}), store, run._Counter(run.Stats()))
+    assert "AI call limit" in line
+    assert "enabled" not in store.updates and "fail_count" not in store.updates

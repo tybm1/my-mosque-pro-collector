@@ -210,6 +210,13 @@ def process(src: dict, today: date, reader: Reader, store: Store, stats: dict) -
         stats["failed"] += 1
         return f"{m['name']}: BLOCKED — {e} (asked again in a week)"
     except Exception as e:                # one bad source never stops the run
+        if "AI call limit" in str(e):
+            # The run ran out of AI calls before reaching this site: not the site's fault, so it
+            # must not count towards disabling it (Baitul Amaan was disabled this way on 1 Dec).
+            store.update_source(src["id"], {"last_message": "not read: AI call limit for this run reached",
+                                            "last_hash": None})
+            stats["failed"] += 1
+            return f"{m['name']}: skipped — AI call limit for this run reached"
         fails = src["fail_count"] + 1
         fields = {"last_checked": now, "last_status": "error", "last_message": str(e)[:300], "fail_count": fails}
         if fails >= config.DISABLE_AFTER_FAILS:
