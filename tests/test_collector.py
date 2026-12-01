@@ -453,3 +453,22 @@ def test_describe_answer_names_holding_pages():
     fetch.answered["https://x.example/"] = note
     assert fetch.answer_note("https://x.example/") == " [site sent: " + note + "]"
     assert fetch.answer_note("https://never.example/") == ""
+
+
+def test_http_401_is_an_ordinary_error_not_a_block(monkeypatch):
+    """A burst of 401s from many unrelated sites (22 Nov, 1 Dec) must not hide them for a week."""
+    import pytest
+    from collector import fetch
+
+    class R:
+        def __init__(self, code):
+            self.status_code, self.url = code, "https://m.org/"
+
+    monkeypatch.setattr(fetch, "allowed", lambda url: True)
+    monkeypatch.setattr(fetch, "_wait_turn", lambda url: None)
+    monkeypatch.setattr(fetch._session, "get", lambda *a, **k: R(401))
+    with pytest.raises(fetch.FetchError):
+        fetch.get("https://m.org/")
+    monkeypatch.setattr(fetch._session, "get", lambda *a, **k: R(403))
+    with pytest.raises(fetch.Blocked):
+        fetch.get("https://m.org/")

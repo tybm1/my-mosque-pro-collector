@@ -79,7 +79,10 @@ def get(url: str) -> tuple[bytes, str, str]:
         except requests.RequestException as e:
             raise FetchError(str(e)[:200])
         final_url[url] = r.url or url
-        if r.status_code in (401, 403, 451):
+        # 401 is not a refusal of robots: on 22 Nov and 1 Dec ~40 unrelated working sites all answered
+        # 401 for a few minutes (a shared host/firewall blip), and treating it as Blocked hid them for a
+        # week. It is an ordinary error now (repeated errors still disable a source after two weeks).
+        if r.status_code in (403, 451):
             raise Blocked(f"site refused access (HTTP {r.status_code})")
         if r.status_code >= 400:
             raise FetchError(f"HTTP {r.status_code}")
@@ -157,7 +160,7 @@ def render(url: str) -> bytes:
                else r.continue_())
     try:
         resp = page.goto(url, wait_until="domcontentloaded", timeout=30000)
-        if resp is not None and resp.status in (401, 403, 451):
+        if resp is not None and resp.status in (403, 451):        # 401: ordinary error, see get()
             raise Blocked(f"site refused access (HTTP {resp.status})")
         if resp is not None and resp.status >= 400:
             raise FetchError(f"HTTP {resp.status}")
