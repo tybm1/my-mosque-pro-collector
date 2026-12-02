@@ -472,3 +472,15 @@ def test_http_401_is_an_ordinary_error_not_a_block(monkeypatch):
     monkeypatch.setattr(fetch._session, "get", lambda *a, **k: R(403))
     with pytest.raises(fetch.Blocked):
         fetch.get("https://m.org/")
+
+
+def test_limit_zero_reads_nothing(monkeypatch, capsys):
+    # "--limit 0" (profile_limit=0 / learn_limit=0 on a dispatched run) must mean none:
+    # as a database row range "0--1" it returned every due row.
+    import sys
+    from collector import learn, profile
+
+    assert learn.due(None, 0) == []           # never touches the database
+    monkeypatch.setattr(sys, "argv", ["profile", "--limit", "0"])
+    profile.main()                            # returns before connecting to the database
+    assert "nothing read" in capsys.readouterr().out

@@ -515,6 +515,8 @@ def candidate_pages(body: bytes, base: str, site: str) -> list[str]:
 
 
 def due(store, limit: int) -> list[dict]:
+    if limit <= 0:          # "--limit 0" means none (a "0--1" row range returned every due site)
+        return []
     month_ago = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
     # A site that refused us is asked again once a week: refusals are often a passing firewall or
     # robots.txt glitch. A robots.txt that really says no is still obeyed every time.

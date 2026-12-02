@@ -493,6 +493,10 @@ def main():
         except fetch.Blocked as e:
             print(f"website refuses automated visits — {e}")
         return
+    if args.limit <= 0:
+        # "--limit 0" must mean none: as a database row range ("0--1") it returned every due mosque
+        print("Profile reads: limit 0 — nothing read this run")
+        return
     from .store import Store
     store = Store()
     reader = Reader(max_calls=config.MAX_AI_CALLS_LEARN)
