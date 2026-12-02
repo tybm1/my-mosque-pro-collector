@@ -681,3 +681,21 @@ def test_ai_call_limit_does_not_count_as_a_site_failure(monkeypatch):
     line = run.process(src, TODAY, CappedReader(None, {}), store, run._Counter(run.Stats()))
     assert "AI call limit" in line
     assert "enabled" not in store.updates and "fail_count" not in store.updates
+
+
+def test_missing_monthly_file_link_never_switches_a_site_off(monkeypatch):
+    """At a month change last month's file link goes and this month's isn't posted yet: that is
+    not a site failure (11 sites were disabled this way on 1-2 Dec 2026)."""
+    from collector import run
+    pages = {"https://m.org/prayer-times": b"<html><body><p>December timetable coming soon</p></body></html>"}
+    monkeypatch.setattr(fetch, "get", lambda url: (pages[url], "text/html", "h"))
+    store = FakeStore()
+    recipe = {"kind": "file_ai", "file": None, "words": ["timetable", "download"],
+              "link_from": "https://m.org/prayer-times"}
+    src = {"id": 9, "url": "https://m.org/prayer-times", "recipe": recipe, "recipe_status": "ok",
+           "fail_count": 13, "last_hash": None, "mosques": LONDON}
+    line = run.process(src, TODAY, FakeReader(None, {}), store, run._Counter(run.Stats()))
+    assert "isn't posted yet" in line
+    assert store.updates["last_status"] == "no_times"
+    assert "enabled" not in store.updates and "fail_count" not in store.updates
+    assert "recipe_status" not in store.updates      # the recipe still fits once the new file is up

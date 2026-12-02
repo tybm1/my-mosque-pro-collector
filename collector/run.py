@@ -121,6 +121,11 @@ def ai_read(src: dict, urls: list[str], today: date, reader: Reader, store: Stor
     return fields, note
 
 
+class FileNotPosted(RecipeError):
+    """The page no longer links a timetable file: usually last month's file was taken down and this
+    month's isn't posted yet. Normal at the start of a month, so it never switches the site off."""
+
+
 def file_for(recipe: dict, today: date) -> tuple[str, str]:
     """The current timetable file of a mosque that posts a new PDF/photo each month."""
     if recipe.get("file"):
@@ -128,7 +133,7 @@ def file_for(recipe: dict, today: date) -> tuple[str, str]:
     body, _, _ = fetch.get(recipe["link_from"])
     hit = pick_file_link(soup_of(body), recipe["link_from"], recipe.get("words") or [], today)
     if not hit:
-        raise RecipeError("timetable file link not found on the page any more")
+        raise FileNotPosted("timetable file link not found on the page any more")
     return hit
 
 
@@ -217,6 +222,14 @@ def process(src: dict, today: date, reader: Reader, store: Store, stats: dict) -
                                             "last_hash": None})
             stats["failed"] += 1
             return f"{m['name']}: skipped — AI call limit for this run reached"
+        if isinstance(e, FileNotPosted):
+            # 11 monthly-file mosques were switched off on 1–2 Dec 2026 this way (November file gone,
+            # December not posted yet). Keep looking every run; the recipe still fits once it's posted.
+            store.update_source(src["id"], {"last_checked": now, "last_status": "no_times",
+                                            "last_message": "this month's timetable file isn't on the page yet "
+                                                            "(timetable file link not found on the page)"})
+            stats["failed"] += 1
+            return f"{m['name']}: no_times — this month's timetable file isn't posted yet"
         fails = src["fail_count"] + 1
         fields = {"last_checked": now, "last_status": "error", "last_message": str(e)[:300], "fail_count": fails}
         if fails >= config.DISABLE_AFTER_FAILS:
