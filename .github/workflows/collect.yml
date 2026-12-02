@@ -22,6 +22,10 @@ on:
 
 concurrency: collector       # never two runs at once
 
+permissions:
+  contents: read
+  actions: read               # to see whether today's full run already happened
+
 jobs:
   collect:
     runs-on: ubuntu-latest
@@ -42,8 +46,35 @@ jobs:
       - name: Install headless browser (for sites that show times with JavaScript)
         run: bash scripts/install_browser.sh
 
+      # GitHub sometimes never starts the 00:20 run (it was skipped on 1 and 2 Dec 2026), which left a day
+      # with no learning, no profile reads and no weekly Jumu'ah refresh. So the first scheduled run of
+      # the day after a missed 00:20 run does the full run itself.
+      - name: Decide whether this is today's full run
+        id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          full=false
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ github.event.schedule }}" = "20 0 * * *" ]; then
+            full=true
+          elif [ "${{ github.event.schedule }}" != "30 4 * * 1" ]; then
+            today=$(date -u +%F)
+            ids=$(gh api "repos/${{ github.repository }}/actions/workflows/collect.yml/runs?event=schedule&created=>=$today&per_page=30" \
+                  --jq '.workflow_runs[] | select(.id != ${{ github.run_id }}) | .id' || echo error)
+            if [ "$ids" != "error" ]; then
+              done=0
+              for id in $ids; do
+                n=$(gh api "repos/${{ github.repository }}/actions/runs/$id/jobs" \
+                    --jq '[.jobs[].steps[] | select(.name | startswith("Re-check Jumu")) | select(.conclusion == "success")] | length' || echo 0)
+                [ "$n" -gt 0 ] && done=1
+              done
+              if [ "$done" = 0 ]; then full=true; echo "Today's 00:20 full run didn't happen — doing it in this run"; fi
+            fi
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+
       - name: Collect today's jamaat times (first, so they're ready as early as possible)
-        if: github.event.schedule == '20 0 * * *' || github.event_name == 'workflow_dispatch'
+        if: steps.mode.outputs.full == 'true'
         run: python -m collector.run
         continue-on-error: true
 
@@ -56,17 +87,17 @@ jobs:
         continue-on-error: true
 
       - name: Learn recipes for new or changed websites
-        if: github.event.schedule == '20 0 * * *' || github.event_name == 'workflow_dispatch'
+        if: steps.mode.outputs.full == 'true'
         run: python -m collector.learn --limit ${{ inputs.learn_limit || '150' }}
         continue-on-error: true
 
       - name: Read new mosque websites once for Jumu'ah times, sisters' area and facilities
-        if: github.event.schedule == '20 0 * * *' || github.event_name == 'workflow_dispatch'
+        if: steps.mode.outputs.full == 'true'
         run: python -m collector.profile --limit ${{ inputs.profile_limit || '200' }}
         continue-on-error: true
 
       - name: Re-check Jumu'ah times (each mosque weekly; AI only when the page changed)
-        if: github.event.schedule == '20 0 * * *'
+        if: steps.mode.outputs.full == 'true' && github.event_name == 'schedule'
         run: python -m collector.profile --jumuah --limit 400
         continue-on-error: true
 
