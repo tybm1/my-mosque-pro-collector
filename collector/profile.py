@@ -361,6 +361,27 @@ def jumuah_from_file(m: dict, r: dict, reader, today) -> tuple[dict | None, dict
     return j, None
 
 
+def latest_friday_cells(store, today) -> dict:
+    """{mosque_id: (newest Friday Jumu'ah cell in the last 2 weeks, separate_slots, source_url)}."""
+    frm = (today - timedelta(days=13)).isoformat()
+    to = (today + timedelta(days=7)).isoformat()
+    latest, start = {}, 0
+    while True:
+        page = store._req("GET", f"jamaat_times?select=mosque_id,day,jumuah,source_id,source_url&jumuah=not.is.null"
+                                 f"&day=gte.{frm}&day=lte.{to}&order=day.desc", headers={"Range": f"{start}-{start + 999}"})
+        for r in page:
+            latest.setdefault(r["mosque_id"], r)
+        if len(page) < 1000:
+            break
+        start += 1000
+    sids = sorted({r["source_id"] for r in latest.values() if r.get("source_id")})
+    kinds = {}
+    for i in range(0, len(sids), 150):
+        for s in store._req("GET", f"sources?select=id,recipe&id=in.({','.join(map(str, sids[i:i + 150]))})"):
+            kinds[s["id"]] = (s.get("recipe") or {}).get("kind")
+    return {mid: (r["jumuah"], kinds.get(r.get("source_id")) == "mawaqit", r.get("source_url")) for mid, r in latest.items()}
+
+
 def fill_from_timetables(store, today, reader=None) -> list[str]:
     """Mosques whose daily timetable gives Jumu'ah on Fridays, but whose website profile gave none:
     use the timetable's Friday time. Never touches times entered by hand or read from the website."""
@@ -426,13 +447,40 @@ def recent_clock_change(today):
     return None
 
 
-def refresh_jumuah(m: dict, reader: Reader, today) -> dict:
-    """Weekly: re-read only the page the Jumu'ah times came from; AI only when that page changed."""
-    now = datetime.now(timezone.utc).isoformat()
+def refresh_jumuah(m: dict, reader: Reader, today, friday=None) -> dict:
+    """Weekly: re-read only the page the Jumu'ah times came from; AI only when that page changed.
+    friday: (cell, separate_slots, source_url) — this mosque's newest Friday cell in its daily timetable, if any."""
     j = m["jumuah"] or {}
     url = j.get("url")
     if not url or m.get("jumuah_hash") in (MANUAL, TIMETABLE, TIMETABLE_FILE):
-        return {"jumuah_checked_at": now}
+        return {"jumuah_checked_at": datetime.now(timezone.utc).isoformat()}
+    try:
+        return _refresh_jumuah(m, reader, today)
+    except fetch.FetchError as e:
+        return jumuah_page_gone(m, today, str(e), friday)
+
+
+def jumuah_page_gone(m: dict, today, why: str, friday=None) -> dict:
+    """The page our Jumu'ah times came from can't be read (HTTP 404 — moved, or the site is down). Don't keep
+    showing those times unchecked: queue the whole website for a fresh read (the times may have moved to another
+    page), and when the mosque's own daily timetable gives a clear Friday time, use that meanwhile.
+    Refusals (robots.txt / 403) are fetch.Blocked and never come here."""
+    f = {"profile_checked_at": None, "profile_hash": None, "_note": f"page unreadable ({why[:60]}); website queued for a re-read"}
+    cell, separate, src_url = friday or (None, False, None)
+    new = jumuah_from_cell(cell, separate_slots=separate) if cell else None
+    if new:
+        now = datetime.now(timezone.utc).isoformat()
+        src = urlparse(src_url or "").netloc.lower().removeprefix("www.") or None
+        f.update({"jumuah": {**new, "src": src, "url": src_url, "at": today.isoformat()},
+                  "jumuah_hash": TIMETABLE, "jumuah_checked_at": now})
+        f["_note"] += "; using the daily timetable's Friday time meanwhile"
+    return f
+
+
+def _refresh_jumuah(m: dict, reader: Reader, today) -> dict:
+    now = datetime.now(timezone.utc).isoformat()
+    j = m["jumuah"] or {}
+    url = j.get("url")
     change = recent_clock_change(today)
     force = bool(change and (j.get("at") or "") < change.isoformat())   # read before the clocks changed
     if MEDIA.search(url):                                     # poster / PDF
@@ -512,14 +560,20 @@ def main():
                                  "&order=jumuah_checked_at.asc.nullsfirst", headers={"Range": f"0-{args.limit - 1}"})
         changed, log = 0, []
 
+        try:
+            fridays = latest_friday_cells(store, today)
+        except Exception:                           # only a fallback: never let it stop the refresh
+            fridays = {}
+
         def jone(m):
             try:
-                f = refresh_jumuah(m, reader, today)
+                f = refresh_jumuah(m, reader, today, friday=fridays.get(m["id"]))
             except Exception as e:
                 return f"{m['name']}: {str(e)[:100]}"
+            note = f.pop("_note", None)
             store._req("PATCH", f"mosques?id=eq.{m['id']}", json=f, headers={"Prefer": "return=minimal"})
             return f"{m['name']}: " + ("updated " + ", ".join(s.get("jamaat") or s.get("khutbah") for s in f["jumuah"]["slots"])
-                                       if f.get("jumuah") else "unchanged")
+                                       if f.get("jumuah") else "unchanged") + (f" — {note}" if note else "")
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             log = [f.result() for f in as_completed([pool.submit(jone, m) for m in rows])]
         print(f"## Jumu'ah refresh\n\n{len(rows)} checked · AI calls: {reader.calls}\n\n" + "\n".join(f"- {l}" for l in sorted(log)))

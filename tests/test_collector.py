@@ -484,3 +484,30 @@ def test_limit_zero_reads_nothing(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["profile", "--limit", "0"])
     profile.main()                            # returns before connecting to the database
     assert "nothing read" in capsys.readouterr().out
+
+
+def test_jumuah_page_gone_uses_timetable_friday_and_queues_reread(monkeypatch):
+    # Leeds Grand's /services/friday-prayer went 404; Harrogate's website went down while its Mawaqit timetable
+    # still gives Friday 12:45. Neither should stay "unchecked" forever.
+    from datetime import date
+    from collector import fetch, profile
+    def boom(url):
+        raise fetch.FetchError("HTTP 404")
+    monkeypatch.setattr(fetch, "get", boom)
+    m = {"name": "X", "jumuah": {"url": "https://x.org/friday", "slots": [{"name": "Jumu'ah", "jamaat": "13:00"}]},
+         "jumuah_hash": "abc"}
+    f = profile.refresh_jumuah(m, None, date(2026, 12, 3))
+    assert f["profile_checked_at"] is None and "jumuah" not in f and "jumuah_checked_at" not in f
+    f = profile.refresh_jumuah(m, None, date(2026, 12, 3), friday=("12:45", True, "https://mawaqit.net/en/x"))
+    assert f["jumuah"]["slots"][0]["jamaat"] == "12:45" and f["jumuah_hash"] == profile.TIMETABLE
+    assert f["jumuah"]["src"] == "mawaqit.net" and f["profile_checked_at"] is None
+    # an ambiguous Friday cell is not used
+    f = profile.refresh_jumuah(m, None, date(2026, 12, 3), friday=("12:30, 13:15", False, "https://x.org/t"))
+    assert "jumuah" not in f
+    # a refusal is never worked around
+    def refuse(url):
+        raise fetch.Blocked("site refused access (HTTP 403)")
+    monkeypatch.setattr(fetch, "get", refuse)
+    import pytest
+    with pytest.raises(fetch.Blocked):
+        profile.refresh_jumuah(m, None, date(2026, 12, 3), friday=("12:45", True, "u"))
