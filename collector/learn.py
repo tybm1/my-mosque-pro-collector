@@ -445,7 +445,8 @@ UNREACHABLE_RETRY_DAYS = 3
 
 WORKING_KINDS = ("table", "fields", "mawaqit", "page_ai", "file_ai")
 RELEARN_TRIES = 3
-MONTH_START_TRIES = 7   # in the first week of a month many sites have not yet put up the new month's timetable
+MONTH_START_TRIES = 14  # days: in the first half of a month many sites have not yet put up the new month's timetable
+MONTH_START_DAYS = 14
 
 
 def worked_recently(src: dict, days: int = 7) -> bool:
@@ -466,13 +467,19 @@ def keep_working_recipe(prev: dict | None, recipe: dict, msg: str, recent: bool 
     prev = prev or {}
     if recipe["kind"] != "none":
         return recipe, "ok", msg
-    if prev.get("kind") not in WORKING_KINDS and not recent:
+    if prev.get("kind") not in WORKING_KINDS and not recent and not prev.get("relearn_misses"):
         return recipe, "none", msg
-    tries = int(prev.get("relearn_misses") or 0) + 1
-    limit = MONTH_START_TRIES if today is not None and today.day <= 7 else RELEARN_TRIES
+    # At most one miss is counted per day: extra learning batches on the same day (dispatched by hand) used to
+    # burn through the tries in hours — Madni Jamia, Masjid Uthman, LICS and Al-Quba lost their monthly-file
+    # recipes on 3 Dec, before their December files were even posted.
+    day = today.isoformat() if today is not None else None
+    tries = int(prev.get("relearn_misses") or 0) + (0 if day and prev.get("relearn_day") == day else 1)
+    tries = max(tries, 1)
+    limit = MONTH_START_TRIES if today is not None and today.day <= MONTH_START_DAYS else RELEARN_TRIES
     if tries >= limit:
-        return recipe, "none", f"{msg} (no times found {tries} runs in a row)"
-    kept = {**prev, "relearn_misses": tries} if prev.get("kind") in WORKING_KINDS else {"kind": "none", "relearn_misses": tries}
+        return recipe, "none", f"{msg} (no times found on {tries} days)"
+    base = prev if prev.get("kind") in WORKING_KINDS else {"kind": "none"}
+    kept = {**base, "relearn_misses": tries, **({"relearn_day": day} if day else {})}
     return (kept, "broken",
             f"no times found when learning again ({tries}/{limit}), will try again next run: {msg}")
 

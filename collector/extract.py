@@ -226,8 +226,11 @@ class Reader:
                 # reminding it to answer with the JSON only. The answer is checked exactly as before.
                 self._count()
                 content = content[:-1] + [{"type": "text", "text": content[-1]["text"] + RETRY_JSON}]
+            # Al Hashim / Makki: the first answer used all 8000 tokens without writing any text (stop: max_tokens,
+            # empty reply), so the second try gets twice the room.
+            room = 16000 if attempt and getattr(msg, "stop_reason", None) == "max_tokens" else 8000
             msg = self.client.messages.create(
-                model=config.CLAUDE_MODEL, max_tokens=8000,
+                model=config.CLAUDE_MODEL, max_tokens=room,
                 messages=[{"role": "user", "content": content}],
             )
             reply = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")

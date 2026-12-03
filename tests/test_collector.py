@@ -133,10 +133,13 @@ def test_relearn_miss_more_patient_in_first_week_of_month():
     old = {"kind": "fields", "fields": {"fajr": {"sel": "x"}}}
     none = {"kind": "none"}
     r = old
-    for n in range(1, 7):
-        r, st, _ = keep_working_recipe(r, none, "no times on page", today=date(2026, 11, 2))
+    for n in range(1, 14):
+        r, st, _ = keep_working_recipe(r, none, "no times on page", today=date(2026, 11, n))
+        assert st == "broken" and r["relearn_misses"] == n and r["kind"] == "fields"
+        # extra learning batches on the same day don't count again
+        r, st, _ = keep_working_recipe(r, none, "no times on page", today=date(2026, 11, n))
         assert st == "broken" and r["relearn_misses"] == n
-    r, st, _ = keep_working_recipe(r, none, "no times on page", today=date(2026, 11, 2))
+    r, st, _ = keep_working_recipe(r, none, "no times on page", today=date(2026, 11, 14))
     assert st == "none"
     # later in the month the usual limit applies
     r, st, _ = keep_working_recipe({**old, "relearn_misses": 2}, none, "x", today=date(2026, 11, 15))
@@ -522,11 +525,14 @@ def test_daily_read_asks_again_when_reply_has_no_json():
 
     def fake_reader(replies):
         r = Reader.__new__(Reader)
-        r.calls, r.max_calls, r._lock, r.prompts = 0, 10, threading.Lock(), []
+        r.calls, r.max_calls, r._lock, r.prompts, r.sizes = 0, 10, threading.Lock(), [], []
 
         def create(**kw):
             r.prompts.append(kw["messages"][0]["content"][-1]["text"])
-            return SimpleNamespace(content=[SimpleNamespace(type="text", text=replies.pop(0))], stop_reason="end_turn")
+            r.sizes.append(kw["max_tokens"])
+            text = replies.pop(0)
+            return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)],
+                                   stop_reason="max_tokens" if text == "" else "end_turn")
         r.client = SimpleNamespace(messages=SimpleNamespace(create=create))
         return r
 
@@ -536,6 +542,19 @@ def test_daily_read_asks_again_when_reply_has_no_json():
     assert out["has_jamaat"] and r.calls == 2 and "JSON object only" in r.prompts[1]
     r = fake_reader(["no", "still no"])
     out = r.read(m, date(2026, 12, 3), text="x")
+    assert r.sizes == [8000, 8000]
     assert out[UNREADABLE] and "still no" in out["note"] and r.calls == 2
     r = fake_reader(['{"has_jamaat": false, "days": {}}'])
     assert r.read(m, date(2026, 12, 3), text="x")["has_jamaat"] is False and r.calls == 1
+    r = fake_reader(["", '{"has_jamaat": false, "days": {}}'])      # ran out of room: more room next time
+    r.read(m, date(2026, 12, 3), text="x")
+    assert r.sizes == [8000, 16000]
+
+
+def test_relearn_placeholder_keeps_counting_after_times_stop():
+    # a monthly-file site whose recipe was lost keeps being looked at daily until the new month's file appears
+    from collector.learn import keep_working_recipe
+    none = {"kind": "none"}
+    r, st, _ = keep_working_recipe({"kind": "none", "relearn_misses": 1, "relearn_day": "2026-12-03"}, none, "x",
+                                   recent=False, today=date(2026, 12, 4))
+    assert st == "broken" and r["relearn_misses"] == 2
