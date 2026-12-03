@@ -431,7 +431,16 @@ class Learner:
                     if g not in seen and g not in queue and g.rstrip("/") not in queue:
                         guesses.add(g)
                         queue.append(g)
+        if pages == 0 and notes:
+            # Not one page could be loaded (DNS failure, timeout, HTTP 5xx): the site is down, which tells us
+            # nothing about whether it publishes times. Marked so it is looked at again in a few days instead
+            # of a month (Misbah-ul-Qur'an Birmingham was parked on 21 Nov by a DNS blip; its times are online).
+            return {"kind": "none"}, (UNREACHABLE + "; ".join(notes[-2:]))[:300], {}, start
         return {"kind": "none"}, "; ".join(notes[-4:])[:300] or "no timetable found", {}, start
+
+
+UNREACHABLE = "site unreachable: "
+UNREACHABLE_RETRY_DAYS = 3
 
 
 WORKING_KINDS = ("table", "fields", "mawaqit", "page_ai", "file_ai")
@@ -521,10 +530,13 @@ def due(store, limit: int) -> list[dict]:
     # A site that refused us is asked again once a week: refusals are often a passing firewall or
     # robots.txt glitch. A robots.txt that really says no is still obeyed every time.
     week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # a site that couldn't be reached at all is looked at again after a few days, not a month
+    down_ago = (datetime.now(timezone.utc) - timedelta(days=UNREACHABLE_RETRY_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     rows = store._req("GET", "sources?select=*,mosques!inner(id,name,address,town,postcode,lat,lng,website)"
                              "&enabled=is.true&mosques.active=is.true"
                              f"&or=(and(blocked_reason.is.null,or(recipe_status.is.null,recipe_status.eq.broken,"
-                             f"and(recipe_status.eq.none,recipe_learned_at.lt.{month_ago}))),"
+                             f"and(recipe_status.eq.none,recipe_learned_at.lt.{month_ago}),"
+                             f"and(recipe_status.eq.none,recipe_learned_at.lt.{down_ago},last_message.like.site unreachable*))),"
                              f"and(blocked_reason.not.is.null,last_checked.lt.{week_ago}))"
                              "&order=priority.desc,recipe_status.asc.nullsfirst,id", headers={"Range": f"0-{limit - 1}"})
     return rows

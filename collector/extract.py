@@ -219,12 +219,27 @@ class Reader:
             content.append({"type": "text", "text": prompt})
         else:
             content.append({"type": "text", "text": prompt + "\n\nPAGE TEXT:\n" + focus_month(text or "", today)})
-        msg = self.client.messages.create(
-            model=config.CLAUDE_MODEL, max_tokens=8000,
-            messages=[{"role": "user", "content": content}],
-        )
-        reply = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
-        return parse_reply(reply)
+        for attempt in range(2):
+            if attempt:
+                # The first answer had no readable JSON (Al Medinah Brighton, Makki Manchester, Al Hashim Batley:
+                # "no JSON in reply" most nights though the times are plainly on the page): ask once more,
+                # reminding it to answer with the JSON only. The answer is checked exactly as before.
+                self._count()
+                content = content[:-1] + [{"type": "text", "text": content[-1]["text"] + RETRY_JSON}]
+            msg = self.client.messages.create(
+                model=config.CLAUDE_MODEL, max_tokens=8000,
+                messages=[{"role": "user", "content": content}],
+            )
+            reply = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
+            out = parse_reply(reply)
+            if not out.get(UNREADABLE):
+                return out
+        out["note"] = f"{out['note']} (twice; stop: {getattr(msg, 'stop_reason', None)}; reply starts {reply.strip()[:60]!r})"
+        return out
+
+
+RETRY_JSON = ("\n\nIMPORTANT: answer with the JSON object only, exactly in the format described above — no other "
+              "text before or after it. If there are no jamaat times, still answer with that JSON (has_jamaat false).")
 
 
 UNREADABLE = "_unreadable"

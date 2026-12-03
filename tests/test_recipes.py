@@ -699,3 +699,17 @@ def test_missing_monthly_file_link_never_switches_a_site_off(monkeypatch):
     assert store.updates["last_status"] == "no_times"
     assert "enabled" not in store.updates and "fail_count" not in store.updates
     assert "recipe_status" not in store.updates      # the recipe still fits once the new file is up
+
+
+def test_site_that_cannot_be_reached_is_marked_unreachable(monkeypatch):
+    # Misbah-ul-Qur'an: a DNS blip while learning parked it for a month though it publishes times daily.
+    def down(url):
+        raise fetch.FetchError("HTTPSConnectionPool(host='m.org'): NameResolutionError")
+    monkeypatch.setattr(fetch, "get", down)
+    monkeypatch.setattr(fetch, "render", down)
+    recipe, msg, days, url = learn.Learner(FakeReader(None, {}), TODAY).learn(LONDON, "https://m.org/")
+    assert recipe["kind"] == "none" and msg.startswith(learn.UNREACHABLE) and not days
+    # a saved page that is gone (404) on a site that is up is NOT "unreachable": learning goes on from the homepage
+    fake_web(monkeypatch)
+    recipe, msg, days, url = learn.Learner(FakeReader(TABLE_ANSWER, AI_SAYS), TODAY).learn(LONDON, "https://m.org/old-page")
+    assert recipe["kind"] == "table" and not msg.startswith(learn.UNREACHABLE)

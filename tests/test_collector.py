@@ -511,3 +511,31 @@ def test_jumuah_page_gone_uses_timetable_friday_and_queues_reread(monkeypatch):
     import pytest
     with pytest.raises(fetch.Blocked):
         profile.refresh_jumuah(m, None, date(2026, 12, 3), friday=("12:45", True, "u"))
+
+
+def test_daily_read_asks_again_when_reply_has_no_json():
+    # Al Medinah Brighton / Makki Manchester: "no JSON in reply" most nights though the times are on the page.
+    import threading
+    from datetime import date
+    from types import SimpleNamespace
+    from collector.extract import Reader, UNREADABLE
+
+    def fake_reader(replies):
+        r = Reader.__new__(Reader)
+        r.calls, r.max_calls, r._lock, r.prompts = 0, 10, threading.Lock(), []
+
+        def create(**kw):
+            r.prompts.append(kw["messages"][0]["content"][-1]["text"])
+            return SimpleNamespace(content=[SimpleNamespace(type="text", text=replies.pop(0))], stop_reason="end_turn")
+        r.client = SimpleNamespace(messages=SimpleNamespace(create=create))
+        return r
+
+    m = {"name": "Al Medinah", "town": "Brighton"}
+    r = fake_reader(["Here are the times I found.", '{"has_jamaat": true, "days": {"2026-12-03": {"fajr": "06:30"}}}'])
+    out = r.read(m, date(2026, 12, 3), text="Fajr 6:03am 6:30am")
+    assert out["has_jamaat"] and r.calls == 2 and "JSON object only" in r.prompts[1]
+    r = fake_reader(["no", "still no"])
+    out = r.read(m, date(2026, 12, 3), text="x")
+    assert out[UNREADABLE] and "still no" in out["note"] and r.calls == 2
+    r = fake_reader(['{"has_jamaat": false, "days": {}}'])
+    assert r.read(m, date(2026, 12, 3), text="x")["has_jamaat"] is False and r.calls == 1
