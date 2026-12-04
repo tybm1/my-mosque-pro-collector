@@ -713,3 +713,22 @@ def test_site_that_cannot_be_reached_is_marked_unreachable(monkeypatch):
     fake_web(monkeypatch)
     recipe, msg, days, url = learn.Learner(FakeReader(TABLE_ANSWER, AI_SAYS), TODAY).learn(LONDON, "https://m.org/old-page")
     assert recipe["kind"] == "table" and not msg.startswith(learn.UNREACHABLE)
+
+
+def test_one_error_after_many_invalid_reads_does_not_switch_a_site_off(monkeypatch):
+    """fail_count also counts invalid reads; only errors in a row may disable a source
+    (Masjid Ilyas was disabled by one dropped connection on 4 Dec 2026)."""
+    from collector import run
+
+    def boom(url):
+        raise ConnectionError("Remote end closed connection without response")
+    monkeypatch.setattr(fetch, "get", boom)
+    store = FakeStore()
+    src = {"id": 9, "url": "https://m.org/prayer-times", "recipe": {"kind": "page_ai"}, "recipe_status": "ok",
+           "fail_count": 36, "last_status": "invalid", "last_hash": None, "mosques": LONDON}
+    run.process(src, TODAY, FakeReader(None, {}), store, run._Counter(run.Stats()))
+    assert store.updates.get("enabled") is not False and store.updates["fail_count"] == 1
+    store = FakeStore()
+    src.update(last_status="error", fail_count=13)
+    run.process(src, TODAY, FakeReader(None, {}), store, run._Counter(run.Stats()))
+    assert store.updates["enabled"] is False

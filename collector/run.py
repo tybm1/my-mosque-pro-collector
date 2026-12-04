@@ -230,7 +230,10 @@ def process(src: dict, today: date, reader: Reader, store: Store, stats: dict) -
                                                             "(timetable file link not found on the page)"})
             stats["failed"] += 1
             return f"{m['name']}: no_times — this month's timetable file isn't posted yet"
-        fails = src["fail_count"] + 1
+        # Only a run of errors in a row may switch a site off. fail_count also grows on "invalid"
+        # reads (e.g. last month's table), so one connection blip after weeks of those disabled
+        # Masjid Ilyas (36) on 4 Dec 2026; the error streak starts again at 1 here.
+        fails = (src["fail_count"] if src.get("last_status") == "error" else 0) + 1
         fields = {"last_checked": now, "last_status": "error", "last_message": str(e)[:300], "fail_count": fails}
         if fails >= config.DISABLE_AFTER_FAILS:
             fields["enabled"] = False
