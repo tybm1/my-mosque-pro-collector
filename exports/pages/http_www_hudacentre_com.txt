@@ -1,0 +1,7 @@
+URL: http://www.hudacentre.com
+
+===== plain: failed — HTTPConnectionPool(host='www.hudacentre.com', port=80): Max retries exceeded with url: / (Caused by NameResolutionError("HTTPConnection(host='www.hudacentre.com', port=80): Failed to resolve 'www.huda =====
+
+===== rendered: failed — browser could not load the page (Page.goto: net::ERR_NAME_NOT_RESOLVED at http://www.hudacentre.com/
+Call log:
+  - navigating to "htt) =====
