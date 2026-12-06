@@ -100,6 +100,14 @@ def page_text(html: bytes, base_url: str) -> tuple[str, list[str]]:
     """Visible text of an HTML page (tables kept as rows) and links to timetable files."""
     soup = BeautifulSoup(html, "html.parser")
     addresses = site_addresses(soup)
+    body_len = len((soup.body or soup).get_text(" ", strip=True)) or 1
+    for form in soup.find_all("form"):
+        # ASP.NET WebForms sites wrap the WHOLE page in one <form> (dawatulig.org.uk/Timetable.aspx: the
+        # December PDF link sat inside it, so the page looked empty). Keep the contents of a form that
+        # holds the page itself; ordinary forms (contact, search, newsletter boxes) are still dropped below.
+        if (form.find("input", attrs={"name": "__VIEWSTATE"})
+                or len(form.get_text(" ", strip=True)) >= 0.6 * body_len):
+            form.unwrap()
     for tag in soup(["script", "style", "noscript", "svg", "nav", "footer", "form", "iframe"]):
         tag.decompose()
     for tr in soup.find_all("tr"):

@@ -89,6 +89,19 @@ def test_page_text_keeps_table_rows_and_finds_pdf():
     assert links == ["https://example.org/files/Oct-2026-Timetable.pdf"]
 
 
+def test_page_text_reads_inside_aspnet_page_form():
+    # ASP.NET pages wrap everything in one <form>; a small contact form is still dropped
+    html = b"""<html><body><form id="form1" action="./Timetable.aspx">
+      <input type="hidden" name="__VIEWSTATE" value="x"/>
+      <h2>Prayer Timetable</h2><a href="doc/DawatulIslam_Dec_2026.pdf">December</a></form></body></html>"""
+    text, links = page_text(html, "http://dawatulig.org.uk/Timetable.aspx")
+    assert "Prayer Timetable" in text
+    assert links == ["http://dawatulig.org.uk/doc/DawatulIslam_Dec_2026.pdf"]
+    html2 = b"""<html><body><h1>Our mosque</h1><p>Welcome to the mosque, open daily for all five prayers.</p>
+      <form><label>Your email</label><input name="e"/></form></body></html>"""
+    assert "Your email" not in page_text(html2, "https://m.org/")[0]
+
+
 def test_fingerprint_ignores_live_clock():
     assert fingerprint_text("Now 13:20:05 Fajr 06:15") == fingerprint_text("Now 13:20:41 Fajr 06:15")
     assert fingerprint_text("Fajr 06:15") != fingerprint_text("Fajr 06:30")
