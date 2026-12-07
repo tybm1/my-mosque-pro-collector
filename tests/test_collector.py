@@ -571,32 +571,3 @@ def test_relearn_placeholder_keeps_counting_after_times_stop():
     r, st, _ = keep_working_recipe({"kind": "none", "relearn_misses": 1, "relearn_day": "2026-12-03"}, none, "x",
                                    recent=False, today=date(2026, 12, 4))
     assert st == "broken" and r["relearn_misses"] == 2
-
-
-def test_one_403_after_normal_reads_is_not_a_week_long_block(monkeypatch):
-    """7 Dec 2026: four unrelated sites answered 403 once in the 08:30 run and served normal pages again by
-    the afternoon. One refusal after a normal read is asked again next run; a second one in a row blocks."""
-    from datetime import date
-    from collector import run, fetch
-
-    updates = []
-
-    class S:
-        def update_source(self, sid, fields):
-            updates.append(fields)
-
-    def refuse(src, today):
-        raise fetch.Blocked("site refused access (HTTP 403)")
-    monkeypatch.setattr(run, "recipe_read", refuse)
-    src = {"id": 1, "mosques": {"name": "M"}, "recipe": {"kind": "fields"}, "fail_count": 0, "last_status": "ok"}
-    stats = {"failed": 0}
-    out = run.process(src, date(2026, 12, 7), None, S(), stats)
-    assert "blocked_reason" not in updates[-1] and updates[-1]["last_status"] == "error"
-    assert "asked again next run" in out
-    src["last_status"] = "error"                 # refused again on the next run: now a real block
-    run.process(src, date(2026, 12, 8), None, S(), stats)
-    assert updates[-1]["blocked_reason"] == "site refused access (HTTP 403)"
-    src["last_status"] = "ok"                    # robots.txt is never retried early
-    monkeypatch.setattr(run, "recipe_read", lambda s, t: (_ for _ in ()).throw(fetch.Blocked("robots.txt disallows automated access")))
-    run.process(src, date(2026, 12, 8), None, S(), stats)
-    assert updates[-1]["blocked_reason"] == "robots.txt disallows automated access"

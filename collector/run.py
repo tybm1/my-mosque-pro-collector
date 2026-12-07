@@ -211,16 +211,6 @@ def process(src: dict, today: date, reader: Reader, store: Store, stats: dict) -
         store.update_source(src["id"], fields)
         return f"{m['name']}: {st} — {note}"
     except fetch.Blocked as e:
-        if "HTTP 403" in str(e) and src.get("last_status") in ("ok", "unchanged"):
-            # A site that answered normally on its last read and refuses this one visit: on 7 Dec 2026
-            # four unrelated sites (WLIC, Al-Emaan, Barking, coms.org.uk) answered 403 within five minutes of
-            # the 08:30 run, hours after serving the 04:30 one, and served normal pages again by 14:50.
-            # Ask once more at the next scheduled run (same visitor, same pace — nothing is worked around);
-            # a second refusal in a row is a real "no" and blocks it for the week as before.
-            store.update_source(src["id"], {"last_checked": now, "last_status": "error",
-                                            "last_message": f"{e} — answered normally before; asked again next run"})
-            stats["failed"] += 1
-            return f"{m['name']}: refused once — {e} (answered normally before; asked again next run)"
         store.update_source(src["id"], {"last_checked": now, "last_status": "blocked", "blocked_reason": str(e)})
         stats["failed"] += 1
         return f"{m['name']}: BLOCKED — {e} (asked again in a week)"
