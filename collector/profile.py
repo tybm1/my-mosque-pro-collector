@@ -249,6 +249,10 @@ def read_poster(m: dict, url: str, reader: Reader, today, why: list | None = Non
     return j
 
 
+# "Jumu'ah ... 13:15", "Jumma Salah:\nFirst Salah: 12:15 PM", "Friday prayer 1:00pm"
+JUMUAH_TIME = re.compile(r"(?i)\b(?:jum[a-z'’]*|friday)\b(?:(?!fajr|zuhr|dhuhr|duhr|asr|maghrib|isha|sunrise)[\s\S]){0,80}?(?<!\d)\d{1,2}[:.]\d{2}(?!\d)")
+
+
 def read_profile(m: dict, start: str, reader: Reader, last_hash: str | None, today,
                  timetable_url: str | None = None, render_timetable: bool = False) -> dict:
     """Returns fields to save on the mosque (may be just profile_checked_at when nothing changed)."""
@@ -266,8 +270,11 @@ def read_profile(m: dict, start: str, reader: Reader, last_hash: str | None, tod
     h = hashlib.sha256((re.sub(r"\b\d{1,2}:\d{2}:\d{2}\b", "", text) + "|".join(media)).encode()).hexdigest()
     if not text.strip():
         return {"profile_checked_at": now, "profile_hash": h}
-    if h == last_hash:
+    if h == last_hash and not (m.get("jumuah") is None and "jumuah" in m and JUMUAH_TIME.search(text)):
         return {"profile_checked_at": now}
+    # Same text, but no Jumu'ah stored although the text shows one next to a time: ask again. One empty
+    # answer used to lock in "none" for good (Mitcham 439: "Jumma Salah: First Salah: 12:15 PM" on the
+    # homepage since at least 2 Dec, unread until 7 Dec because the page hash never changed).
     ans = reader.ask(PROMPT.format(name=m["name"], where=where(m), today=today, text=text), max_tokens=800)
     src = urlparse(start).netloc.lower().removeprefix("www.")
     fields = {"profile_checked_at": now, "profile_at": now, "profile_hash": h, "profile_src": src}
@@ -579,7 +586,7 @@ def main():
         print(f"## Jumu'ah refresh\n\n{len(rows)} checked · AI calls: {reader.calls}\n\n" + "\n".join(f"- {l}" for l in sorted(log)))
         report_timetable_fill(store, today, reader)
         return
-    mosques = store._req("GET", "mosques?select=id,name,address,town,postcode,website,profile_hash,profile_at,jumuah_hash,sisters_web,sources(url,recipe)"
+    mosques = store._req("GET", "mosques?select=id,name,address,town,postcode,website,profile_hash,profile_at,jumuah,jumuah_hash,sisters_web,sources(url,recipe)"
                                 "&active=is.true&website=not.is.null"
                                 # never read, or no Jumu'ah found yet: look again every week (AI only
                                 # when the website's text changed), so newly posted Jumu'ah times are picked up

@@ -571,3 +571,31 @@ def test_relearn_placeholder_keeps_counting_after_times_stop():
     r, st, _ = keep_working_recipe({"kind": "none", "relearn_misses": 1, "relearn_day": "2026-12-03"}, none, "x",
                                    recent=False, today=date(2026, 12, 4))
     assert st == "broken" and r["relearn_misses"] == 2
+
+
+def test_profile_asks_again_when_no_jumuah_stored_but_page_shows_one(monkeypatch):
+    """Mitcham 439: homepage "Jumma Salah: / First Salah: 12:15 PM" but one empty answer on 2 Dec plus an
+    unchanged page hash kept Jumu'ah empty for good."""
+    import hashlib, re
+    from datetime import date
+    import collector.profile as P
+    text = "[page /]\nWelcome\nJumma Salah:\nFirst Salah: 12:15 PM\nSecond Salah: 1:00 PM"
+    monkeypatch.setattr(P, "site_pages", lambda *a, **k: ([("https://m.org/", text)], text, []))
+    h = hashlib.sha256((re.sub(r"\b\d{1,2}:\d{2}:\d{2}\b", "", text)).encode()).hexdigest()
+    asked = []
+
+    class R:
+        def ask(self, prompt, max_tokens=400):
+            asked.append(prompt)
+            return {"jumuah": {"slots": [{"name": "1st Jumu'ah", "jamaat": "12:15"}]}}
+    m = {"name": "Mitcham", "jumuah": None}
+    f = P.read_profile(m, "https://m.org/", R(), h, date(2026, 12, 7))
+    assert asked and f["jumuah"]["slots"][0]["jamaat"] == "12:15"
+    # a Jumu'ah already stored, or a page with no Jumu'ah time: same hash still means no AI call
+    asked.clear()
+    assert P.read_profile({"name": "M", "jumuah": {"slots": []}}, "https://m.org/", R(), h, date(2026, 12, 7)).keys() == {"profile_checked_at"}
+    t2 = "Give £5 every Friday with Jumu'ah Pay. Fajr 6:30"
+    monkeypatch.setattr(P, "site_pages", lambda *a, **k: ([("https://m.org/", t2)], t2, []))
+    h2 = hashlib.sha256(t2.encode()).hexdigest()
+    assert P.read_profile({"name": "M", "jumuah": None}, "https://m.org/", R(), h2, date(2026, 12, 7)).keys() == {"profile_checked_at"}
+    assert not asked
