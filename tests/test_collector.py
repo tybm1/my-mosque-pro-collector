@@ -599,3 +599,19 @@ def test_profile_asks_again_when_no_jumuah_stored_but_page_shows_one(monkeypatch
     h2 = hashlib.sha256(t2.encode()).hexdigest()
     assert P.read_profile({"name": "M", "jumuah": None}, "https://m.org/", R(), h2, date(2026, 12, 7)).keys() == {"profile_checked_at"}
     assert not asked
+
+
+def test_page_text_puts_this_months_file_first():
+    # blackpool-mosque.co.uk/prayer-times lists a year of two-month PDFs oldest first; only 3 files are tried
+    names = ["January February 2026", "March April 2026", "May June 2026", "July August 2026",
+             "September October 2026", "November December 2026"]
+    html = ("<html><body><h1>Salah Times</h1>" + "".join(
+        f'<p>{n}</p><a href="/namaz-timings/{n}.pdf">Download</a>' for n in names) + "</body></html>").encode()
+    from datetime import date
+    _, links = page_text(html, "https://www.blackpool-mosque.co.uk/prayer-times", today=date(2026, 12, 11))
+    assert links[0].endswith("November%20December%202026.pdf") or links[0].endswith("November December 2026.pdf")
+    _, links = page_text(html, "https://www.blackpool-mosque.co.uk/prayer-times", today=date(2026, 6, 3))
+    assert "May June 2026" in links[0]
+    # nothing names this month: page order kept
+    _, links = page_text(html.replace(b"November December", b"Winter"), "https://x.org/p", today=date(2026, 12, 1))
+    assert "January" in links[0]

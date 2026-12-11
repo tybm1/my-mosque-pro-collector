@@ -7,7 +7,8 @@ import base64
 import hashlib
 import json
 import re
-from datetime import date
+import calendar
+from datetime import date, timedelta
 from urllib.parse import parse_qs, urljoin, urlparse
 
 from bs4 import BeautifulSoup
@@ -96,7 +97,7 @@ def site_addresses(soup) -> list[str]:
     return list(dict.fromkeys(found))[:3]
 
 
-def page_text(html: bytes, base_url: str) -> tuple[str, list[str]]:
+def page_text(html: bytes, base_url: str, today: date | None = None) -> tuple[str, list[str]]:
     """Visible text of an HTML page (tables kept as rows) and links to timetable files."""
     soup = BeautifulSoup(html, "html.parser")
     addresses = site_addresses(soup)
@@ -124,10 +125,49 @@ def page_text(html: bytes, base_url: str) -> tuple[str, list[str]]:
         elif FILE_LINK.search(href) and MONTH_FILE.search(urlparse(href).path.rsplit("/", 1)[-1]):
             month_files.append(href)    # a file named after a month (uploads/2026/11/November.pdf), no other words
     links += month_files
+    links = rank_file_links(list(dict.fromkeys(links)), soup_labels(soup, base_url), today)
     text = text[:60000]
     if addresses:
         text += "\n" + "\n".join(ADDRESS_NOTE + a + "]" for a in addresses)
-    return text, list(dict.fromkeys(links))[:3]
+    return text, links[:3]
+
+
+_MONTH_NAMES = [m.lower() for m in calendar.month_name]
+_MONTH_ABBRS = [m.lower() for m in calendar.month_abbr]
+
+
+def soup_labels(soup, base_url: str) -> dict[str, str]:
+    out = {}
+    for a in soup.find_all("a", href=True):
+        href = urljoin(base_url, a["href"])
+        out[href] = (out.get(href, "") + " " + a.get_text(" ", strip=True)).strip()
+    return out
+
+
+def rank_file_links(links: list[str], labels: dict[str, str], today: date | None = None) -> list[str]:
+    """Only the first few timetable files on a page are tried. A page listing a year of files oldest first
+    (blackpool-mosque.co.uk/prayer-times: "January February 2026.pdf" … "November December 2026.pdf") put
+    the current one 6th, so it was never read. Files naming this month (or the Islamic month now) go first,
+    then next month's, then the rest in page order."""
+    from urllib.parse import unquote
+    from .recipes import hijri_month, hijri_months_named
+    if today is None:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        today = datetime.now(ZoneInfo(config.TIMEZONE)).date()
+    nxt = today.month % 12 + 1
+    h_now = {hijri_month(today + timedelta(days=o)) for o in (-2, 0, 2)}
+
+    def rank(href: str) -> int:
+        name = unquote(urlparse(href).path.rsplit("/", 1)[-1])
+        hay = (labels.get(href, "") + " " + name).lower()
+        words = set(re.findall(r"[a-z]+", hay))
+        if {_MONTH_NAMES[today.month], _MONTH_ABBRS[today.month]} & words or h_now & hijri_months_named(hay):
+            return 0
+        if {_MONTH_NAMES[nxt], _MONTH_ABBRS[nxt]} & words:
+            return 1
+        return 2
+    return sorted(links, key=rank)
 
 
 def fingerprint_text(text: str) -> str:
