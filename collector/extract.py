@@ -217,13 +217,46 @@ def focus_month(text: str, today: date) -> str:
     return top + "\n…\n" + "\n…\n".join(keep)
 
 
+# The API account itself can't answer (credit used up, key revoked/disabled). On 12–13 Dec 2026 the credit
+# ran out and every AI call failed with "400 Your credit balance is too low": each one counted as a site
+# error, so 17 working sites were switched off and the learner parked ~46 as "no times". It is never the
+# site's fault, so it is raised as the run-wide "AI call limit" stop every caller already treats as
+# "not read this run, try again next run", and the rest of the run makes no more AI calls.
+ACCOUNT_ERRORS = ("credit balance is too low", "plans & billing", "invalid x-api-key", "authentication_error",
+                  "permission_error", "your api key", "organization has been disabled")
+
+
+def account_problem(e: Exception) -> bool:
+    return any(k in str(e).lower() for k in ACCOUNT_ERRORS)
+
+
+class _GuardedClient:
+    """client.messages.create that turns an API-account failure into the run's AI-limit stop."""
+
+    def __init__(self, client, reader):
+        self._client, self._reader = client, reader
+        self.messages = self
+
+    def create(self, **kw):
+        try:
+            return self._client.messages.create(**kw)
+        except Exception as e:
+            if not account_problem(e):
+                raise
+            with self._reader._lock:
+                self._reader.calls = self._reader.max_calls      # no more AI calls this run
+                self._reader.account_error = str(e)[:200]
+            raise RuntimeError(f"AI call limit for this run reached — the AI account refused: {str(e)[:120]}") from e
+
+
 class Reader:
     """Wraps the Claude API; counts calls so a run can't overspend."""
+    account_error = None
 
     def __init__(self, max_calls: int | None = None):
         import threading
         import anthropic
-        self.client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
+        self.client = _GuardedClient(anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY), self)
         self.calls = 0
         self.max_calls = max_calls or config.MAX_AI_CALLS
         self._lock = threading.Lock()
@@ -231,7 +264,8 @@ class Reader:
     def _count(self):
         with self._lock:
             if self.calls >= self.max_calls:
-                raise RuntimeError("AI call limit for this run reached")
+                raise RuntimeError("AI call limit for this run reached"
+                                   + (f" — the AI account refused: {self.account_error[:80]}" if self.account_error else ""))
             self.calls += 1
 
     def ask(self, prompt: str, max_tokens: int = 2000) -> dict:

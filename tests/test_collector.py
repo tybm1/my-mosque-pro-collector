@@ -615,3 +615,64 @@ def test_page_text_puts_this_months_file_first():
     # nothing names this month: page order kept
     _, links = page_text(html.replace(b"November December", b"Winter"), "https://x.org/p", today=date(2026, 12, 1))
     assert "January" in links[0]
+
+
+def test_ai_account_error_stops_ai_and_is_not_a_site_failure(monkeypatch):
+    """12-13 Dec 2026: the API credit ran out; every call failed with 400 "credit balance is too low",
+    counted as a site error, switched 17 working sites off and parked ~46. It must be the run's AI stop."""
+    import threading
+    import pytest
+    from types import SimpleNamespace
+    from collector import run
+    from collector.extract import Reader, _GuardedClient
+
+    class BadRequestError(Exception):
+        pass
+
+    calls = []
+
+    def create(**kw):
+        calls.append(1)
+        raise BadRequestError("Error code: 400 - Your credit balance is too low to access the Anthropic API. "
+                              "Please go to Plans & Billing to upgrade or purchase credits.")
+    r = Reader.__new__(Reader)
+    r.calls, r.max_calls, r._lock = 0, 10, threading.Lock()
+    r.client = _GuardedClient(SimpleNamespace(messages=SimpleNamespace(create=create)), r)
+    with pytest.raises(RuntimeError, match="AI call limit"):
+        r.ask("q")
+    with pytest.raises(RuntimeError, match="AI call limit"):     # no further calls are made this run
+        r.ask("q")
+    assert len(calls) == 1
+
+    PAGE = (b"<html><body><h1>Prayer times December 2026</h1><table><tr><th>Date</th><th>Fajr</th><th>Dhuhr</th>"
+            b"<th>Asr</th><th>Maghrib</th><th>Isha</th></tr><tr><td>13 Dec</td><td>06:45</td><td>12:30</td>"
+            b"<td>14:00</td><td>15:52</td><td>19:00</td></tr></table></body></html>")
+
+    class Store:
+        updates = None
+
+        def update_source(self, sid, f):
+            Store.updates = f
+    src = {"id": 5, "url": "https://m.org/", "recipe": {"kind": "page_ai"}, "recipe_status": "ok", "fail_count": 13,
+           "last_status": "error", "last_hash": None, "enabled": True,
+           "mosques": {"id": 1, "name": "M", "town": "T", "lat": 51.5, "lng": -0.1}}
+    monkeypatch.setattr(run.fetch, "get", lambda url, **kw: (PAGE, "text/html", "h"))
+    line = run.process(src, date(2026, 12, 13), r, Store(), run._Counter(run.Stats()))
+    assert "AI call limit" in line
+    assert "enabled" not in Store.updates and "fail_count" not in Store.updates
+
+
+def test_other_api_errors_still_raise_unchanged():
+    import threading
+    import pytest
+    from types import SimpleNamespace
+    from collector.extract import Reader, _GuardedClient
+
+    def create(**kw):
+        raise ValueError("Error code: 400 - messages: image too large")
+    r = Reader.__new__(Reader)
+    r.calls, r.max_calls, r._lock = 0, 10, threading.Lock()
+    r.client = _GuardedClient(SimpleNamespace(messages=SimpleNamespace(create=create)), r)
+    with pytest.raises(ValueError):
+        r.ask("q")
+    assert r.calls == 1
