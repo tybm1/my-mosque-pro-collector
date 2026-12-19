@@ -676,3 +676,15 @@ def test_other_api_errors_still_raise_unchanged():
     with pytest.raises(ValueError):
         r.ask("q")
     assert r.calls == 1
+
+
+def test_prompts_accept_a_site_with_another_name_at_our_street_and_postcode():
+    # shrewsburymuslimcentre.org (2 Preston Street, SY2 5NY) is our "Shropshire Bangladeshi Welfare Society"
+    # (Column Lodge, Preston Street, SY2 5NY), but the AI kept answering "this page is for another mosque".
+    from collector.extract import PROMPT
+    from collector.learn import RECIPE_PROMPT
+    for p in (PROMPT, RECIPE_PROMPT):
+        assert "same street and postcode as ours, it IS this mosque" in p
+        assert "several mosques" in p      # the multi-mosque rule is still there
+    PROMPT.format(name="x", where="y", today="2026-12-19")
+    RECIPE_PROMPT.format(name="x", where="y", today="2026-12-19", what="", outline="")

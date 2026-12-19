@@ -22,6 +22,7 @@ MONTH_FILE = re.compile(r"(?<![a-z])(january|february|march|april|may|june|july|
 
 PROMPT = """You are reading the published prayer timetable of a UK mosque: {name}, {where}.
 If the page lists several mosques (e.g. a town's mosques side by side, often named by street), use ONLY this mosque's times — match it by name OR by its street/address.
+A mosque's own website often uses another name than ours (its charity, trust or building name). If the page shows only one mosque and its address has the same street and postcode as ours, it IS this mosque: read it.
 Today is {today}. Extract the JAMAAT times (also called iqamah, congregation, jama'ah) —
 NOT the start / begins / adhan times. Many timetables show both; use only the jamaat column.
 If the page shows only start times and no jamaat times, return has_jamaat false.
