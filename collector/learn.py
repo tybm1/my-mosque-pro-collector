@@ -38,7 +38,7 @@ NOT_PAGES = re.compile(r"donat|zakat|login|account|cart|shop|wp-admin|facebook|t
 
 RECIPE_PROMPT = """You are helping a mosque app read the published prayer times of {name} ({where}) automatically.
 If the page shows several mosques (often named by street), map ONLY this mosque — match it by name OR by its street/address.
-A mosque's own website often uses another name than ours (its charity, trust or building name). If the page shows only one mosque and its address has the same street and postcode as ours, it IS this mosque: map it.
+A mosque's own website often uses another name than ours (its charity, trust or building name). If the page shows only one mosque and its address is on the same street as ours, it IS this mosque even under another name: map it (the postcode may differ slightly). This adds to matching by name; it never replaces it.
 Below is an outline of one page of the mosque's website{what}. Today is {today}.
 
 We need the JAMAAT times (also called iqamah / congregation / jama'ah) — NOT the start / begins / adhan times.

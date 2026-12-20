@@ -684,7 +684,11 @@ def test_prompts_accept_a_site_with_another_name_at_our_street_and_postcode():
     from collector.extract import PROMPT
     from collector.learn import RECIPE_PROMPT
     for p in (PROMPT, RECIPE_PROMPT):
-        assert "same street and postcode as ours, it IS this mosque" in p
+        assert "on the same street as ours, it IS this mosque even under another name" in p
+        # 20 Dec: "same street and postcode" made the AI refuse sites over a postcode/address difference
+        # (Whitehaven Mosque 2 College St CA28 7BW vs ours CA28 7EG; Faiz-e-Raza Academy; Markaz Al-Rahma).
+        assert "postcode may differ slightly" in p
+        assert "never replaces it" in p   # a name match still counts on its own
         assert "several mosques" in p      # the multi-mosque rule is still there
     PROMPT.format(name="x", where="y", today="2026-12-19")
     RECIPE_PROMPT.format(name="x", where="y", today="2026-12-19", what="", outline="")
