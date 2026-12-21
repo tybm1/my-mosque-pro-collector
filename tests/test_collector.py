@@ -781,3 +781,13 @@ def test_big_timetable_pdf_is_still_read_for_jumuah(monkeypatch):
     assert P.read_poster({"name": "M"}, "https://m.org/a.pdf", reader, date(2026, 12, 21))["slots"][0]["jamaat"] == "13:00"
     monkeypatch.setattr(fetch, "get", lambda u: (b"x" * 7_000_000, "image/png", ""))
     assert P.read_poster({"name": "M"}, "https://m.org/a.png", reader, date(2026, 12, 21)) is None
+
+
+def test_jumuah_not_taken_from_another_months_pdf():
+    from datetime import date
+    from collector.profile import other_month_file
+    d = date(2026, 12, 21)
+    assert other_month_file("https://m.org/wp-content/uploads/2026/04/May-2026.pdf", d)
+    for ok in ("https://m.org/uploads/2026/11/prayers-dec-2026.pdf", "https://m.org/a/November%20December%202026.pdf",
+               "https://m.org/Prayer_Times_-_December_2026.pdf?v=1", "https://m.org/2026/05/timetable.pdf"):
+        assert not other_month_file(ok, d), ok

@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urljoin, urlparse
 
 from . import config, fetch
-from .extract import CLOCK, TIMETABLE_PAGE, Reader, page_text, where
+from .extract import CLOCK, MONTH_FILE, TIMETABLE_PAGE, Reader, page_text, where
 from .recipes import old_file_year, pdf_tables, soup_of
 from .learn import screen_host
 
@@ -210,9 +210,18 @@ def site_pages(m: dict, start: str, extra: list[str] | None = None, render_first
     return got, combined, media[:3]
 
 
+def other_month_file(url: str, today) -> bool:
+    """A file named after other months only (Masjid Bilal still linked May-2026.pdf in December): its Jumu'ah
+    may be the summer time, so it is not used. Files naming this month, or no month at all, are fine."""
+    from urllib.parse import unquote
+    name = unquote(urlparse(url).path.rsplit("/", 1)[-1])
+    months = {m.lower()[:3] for m in MONTH_FILE.findall(name)}
+    return bool(months) and today.strftime("%b").lower() not in months
+
+
 def pdf_mentions_jumuah(url: str, today) -> bool:
     """A timetable PDF that prints Jumu'ah next to a time ("JUMU'AH PRAYERS: 1PM"), found without AI."""
-    if old_file_year(url, today):
+    if old_file_year(url, today) or other_month_file(url, today):
         return False
     try:
         data, _, _ = fetch.get(url)
