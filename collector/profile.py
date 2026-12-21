@@ -240,7 +240,8 @@ def read_poster(m: dict, url: str, reader: Reader, today, why: list | None = Non
         note(f"fetch: {str(e)[:80]}")
         return None
     mt = media_type_for(url, ctype)
-    if not mt or len(data) > 5_000_000:
+    # PDFs from design programs are often big (abuzahra.org: 7 MB); the 5 MB cap is only for pictures
+    if not mt or len(data) > (20_000_000 if mt == "application/pdf" else 5_000_000):
         note(f"file type {ctype} / {len(data) // 1024} KB")
         return None
     try:

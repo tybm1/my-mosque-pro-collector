@@ -768,3 +768,16 @@ def test_jumuah_printed_on_the_timetable_pdf(monkeypatch):
     monkeypatch.setattr(P, "pdf_tables", lambda d: ([], "1 Tue 5.53 8.02 11.57"))
     read.clear()
     assert P.read_profile({"name": "M", "jumuah": None}, "https://m.org/", None, None, today)["jumuah"] is None and not read
+
+
+def test_big_timetable_pdf_is_still_read_for_jumuah(monkeypatch):
+    from datetime import date
+    from types import SimpleNamespace as NS
+    from collector import extract, fetch, profile as P
+    monkeypatch.setattr(extract, "prepare_media", lambda d, mt: (d, mt))
+    reader = NS(_count=lambda: None, client=NS(messages=NS(create=lambda **k: NS(content=[
+        NS(type="text", text='{"slots": [{"name": "Jumu\'ah", "khutbah": null, "jamaat": "13:00"}], "note": null}')]))))
+    monkeypatch.setattr(fetch, "get", lambda u: (b"%PDF" + b"x" * 7_000_000, "application/pdf", ""))
+    assert P.read_poster({"name": "M"}, "https://m.org/a.pdf", reader, date(2026, 12, 21))["slots"][0]["jamaat"] == "13:00"
+    monkeypatch.setattr(fetch, "get", lambda u: (b"x" * 7_000_000, "image/png", ""))
+    assert P.read_poster({"name": "M"}, "https://m.org/a.png", reader, date(2026, 12, 21)) is None
