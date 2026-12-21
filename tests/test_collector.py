@@ -761,7 +761,7 @@ def test_jumuah_printed_on_the_timetable_pdf(monkeypatch):
     monkeypatch.setattr(fetch, "get", lambda u: (b"%PDF", "application/pdf", ""))
     monkeypatch.setattr(P, "pdf_tables", lambda d: ([], "JUMU’AH PRAYERS: 1PM"))
     read = []
-    monkeypatch.setattr(P, "read_poster", lambda m, u, r, t: read.append(u) or {"slots": [{"name": "Jumu'ah", "jamaat": "13:00", "khutbah": None}]})
+    monkeypatch.setattr(P, "read_poster", lambda m, u, r, t, why=None: read.append(u) or {"slots": [{"name": "Jumu'ah", "jamaat": "13:00", "khutbah": None}]})
     f = P.read_profile({"name": "M", "jumuah": None}, "https://m.org/", None, None, today)
     assert read == [pdf] and f["jumuah"]["url"] == pdf and f["jumuah"]["slots"][0]["jamaat"] == "13:00"
     # nothing about Jumu'ah in the file: no AI call

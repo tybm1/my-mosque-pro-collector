@@ -217,7 +217,8 @@ def pdf_mentions_jumuah(url: str, today) -> bool:
     try:
         data, _, _ = fetch.get(url)
         return bool(PDF_JUMUAH.search(pdf_tables(data)[1] or ""))
-    except Exception:                            # refused, missing or broken file: nothing to read
+    except Exception as e:                       # refused, missing or broken file: nothing to read
+        print(f"  timetable PDF {url} not checked for Jumu'ah — {type(e).__name__}: {str(e)[:100]}")
         return False
 
 
@@ -311,9 +312,12 @@ def read_profile(m: dict, start: str, reader: Reader, last_hash: str | None, tod
                 break
     if not j:
         for u in [u for u in pdfs[:4] if u not in media and pdf_mentions_jumuah(u, today)][:1]:
-            j = read_poster(m, u, reader, today)
+            why = []
+            j = read_poster(m, u, reader, today, why)
             if j:
                 poster = u
+            else:
+                print(f"  {m['name']}: Jumu'ah is mentioned in {u} but was not read — {'; '.join(why)}")
     jum_url = next((u for u, t in pages if re.search(r"jum|friday|khutb", urlparse(u).path, re.I)), None) or \
         next((u for u, t in pages if re.search(r"khutb|jamaa?t", t, re.I) and re.search(r"jum|friday", t, re.I)), start)
     fields["jumuah"] = {**j, "src": src, "url": poster or jum_url, "at": now[:10]} if j else None
