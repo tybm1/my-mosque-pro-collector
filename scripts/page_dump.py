@@ -25,6 +25,10 @@ for url in [u.strip() for u in open("scripts/dump_urls.txt") if u.strip()]:
             html = fn()
             text, _ = page_text(html, url)
             hrefs = sorted(set(re.findall(r'href=["\']([^"\'#]+)', html.decode("utf-8", "ignore"))))
+            if "my-masjid.com" in url and label == "rendered":      # the raw list: offsets like "+10 min" matter
+                from collector.recipes import soup_of
+                box = soup_of(html).select_one("#salah")
+                out += ["\n--- raw #salah ---", re.sub(r"<!--.*?-->|\s_ng\S+", "", str(box))[:12000]]
             out += [f"\n===== {label} =====", text[:20000], "\n--- links ---", "\n".join(hrefs[:300])]
         except Exception as e:
             out.append(f"\n===== {label}: failed — {e} =====")
