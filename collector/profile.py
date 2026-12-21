@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urljoin, urlparse
 
 from . import config, fetch
-from .extract import CLOCK, Reader, page_text, where
+from .extract import CLOCK, TIMETABLE_PAGE, Reader, page_text, where
 from .recipes import soup_of
 from .learn import screen_host
 
@@ -192,6 +192,7 @@ def site_pages(m: dict, start: str, extra: list[str] | None = None, render_first
                 hay = a.get_text(" ", strip=True) + " " + urlparse(href).path
                 score = (3 if re.search(r"jum|friday|khutb", hay, re.I) else 0) + \
                         (2 if re.search(r"sister|women|ladies|facilit", hay, re.I) else 0) + \
+                        (2 if TIMETABLE_PAGE.search(hay) else 0) + \
                         (1 if re.search(r"about|visit|contact|prayer|service|amenit|our-mosque|centre", hay, re.I) else 0)
                 if score:
                     scored.append((score, href))

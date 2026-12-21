@@ -692,3 +692,35 @@ def test_prompts_accept_a_site_with_another_name_at_our_street_and_postcode():
         assert "several mosques" in p      # the multi-mosque rule is still there
     PROMPT.format(name="x", where="y", today="2026-12-19")
     RECIPE_PROMPT.format(name="x", where="y", today="2026-12-19", what="", outline="")
+
+
+def test_plain_download_pdf_on_a_prayer_times_page_counts_as_the_timetable():
+    # samrcentre.org/salah-times: "December 2026 / Download PDF" with a random file name was never opened
+    html = (b'<html><body><h2>Salah Time Table</h2><p>December 2026</p>'
+            b'<a href="/_files/ugd/fd4320_700a7cbc.pdf">Download PDF</a>'
+            b'<a href="/files/x91.pdf">Safeguarding policy</a></body></html>')
+    _, links = page_text(html, "https://m.org/salah-times")
+    assert links == ["https://m.org/_files/ugd/fd4320_700a7cbc.pdf"]
+    # the same link on any other page says nothing about prayer times
+    assert page_text(html, "https://m.org/policies")[1] == []
+
+
+def test_monthly_download_pdf_link_is_found_again():
+    from bs4 import BeautifulSoup
+    from datetime import date
+    from collector.recipes import link_words, pick_file_link
+    words = link_words("https://m.org/_files/ugd/fd4320_700a7cbc.pdf", "Download PDF")
+    soup = BeautifulSoup('<a href="/_files/ugd/fd4320_99be01.pdf">Download PDF</a>', "html.parser")
+    assert pick_file_link(soup, "https://m.org/salah-times", words, date(2027, 1, 4))[0].endswith("fd4320_99be01.pdf")
+
+
+def test_profile_opens_the_salah_times_page(monkeypatch):
+    # its Jumu'ah times are on /salah-times, which was never among the pages read for the profile
+    from collector import fetch, profile as P
+    home = b'<html><body>' + b'Welcome to our masjid and community centre. ' * 12 + \
+        b'<a href="/salah-times">Salah Times</a>' + b''.join(b'<a href="/services-%d">Services</a>' % i for i in range(8)) + b'</body></html>'
+    times = b'<html><body>' + b'<p>Salah Time Table December 2026</p>' * 15 + b'<p>Jummah Khutbah: 13:00</p><p>Jummah Salah: 13:30</p></body></html>'
+    monkeypatch.setattr(fetch, "get", lambda u: (times if "salah-times" in u else home, "text/html", ""))
+    monkeypatch.setattr(fetch, "render", lambda u: times if "salah-times" in u else home)
+    _, combined, _ = P.site_pages({"name": "Samr Centre", "town": "Ilford"}, "https://m.org/")
+    assert "Jummah Salah: 13:30" in combined

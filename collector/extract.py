@@ -20,6 +20,11 @@ FILE_LINK = re.compile(r"\.(pdf|png|jpe?g|webp)(\?|$)", re.I)
 MONTH_FILE = re.compile(r"(?<![a-z])(january|february|march|april|may|june|july|august|september|october|november|december"
                         r"|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)(?![a-z])", re.I)
 
+# On a prayer-times page a PDF is often just called "Download PDF" with a random file name
+# (samrcentre.org/salah-times: "December 2026 / Download PDF" -> /_files/ugd/fd4320_700a….pdf).
+TIMETABLE_PAGE = re.compile(r"timetable|time-table|(prayer|salah|salat|namaz|jama'?a?h?t|iqam\w*)[-_ ]?times?", re.I)
+PLAIN_PDF_LABEL = re.compile(r"^\W*(click here( to)?|please)?\W*(download|view|open|print|see)?\W*(the|our|as|a|here)?\W*(pdf|file|here|download)?\W*$", re.I)
+
 PROMPT = """You are reading the published prayer timetable of a UK mosque: {name}, {where}.
 If the page lists several mosques (e.g. a town's mosques side by side, often named by street), use ONLY this mosque's times — match it by name OR by its street/address.
 A mosque's own website often uses another name than ours (its charity, trust or building name). If the page shows only one mosque and its address is on the same street as ours, it IS this mosque even under another name: read it (the postcode may differ slightly). This adds to matching by name; it never replaces it.
@@ -117,7 +122,7 @@ def page_text(html: bytes, base_url: str, today: date | None = None) -> tuple[st
         tr.replace_with(soup.new_string(" | ".join(cells) + "\n"))
     text = re.sub(r"\n\s*\n+", "\n", soup.get_text("\n", strip=True))
     text = join_split_clocks(text)
-    links, month_files = [], []
+    links, month_files, plain_pdfs = [], [], []
     for a in soup.find_all("a", href=True):
         href = urljoin(base_url, a["href"])
         label = a.get_text(" ", strip=True) + " " + href
@@ -125,7 +130,10 @@ def page_text(html: bytes, base_url: str, today: date | None = None) -> tuple[st
             links.append(href)
         elif FILE_LINK.search(href) and MONTH_FILE.search(urlparse(href).path.rsplit("/", 1)[-1]):
             month_files.append(href)    # a file named after a month (uploads/2026/11/November.pdf), no other words
-    links += month_files
+        elif (re.search(r"\.pdf(\?|$)", href, re.I) and TIMETABLE_PAGE.search(urlparse(base_url).path)
+              and PLAIN_PDF_LABEL.search(a.get_text(" ", strip=True))):
+            plain_pdfs.append(href)     # only on a prayer-times page; the file is still checked like any other
+    links += month_files + plain_pdfs
     links = rank_file_links(list(dict.fromkeys(links)), soup_labels(soup, base_url), today)
     text = text[:60000]
     if addresses:
