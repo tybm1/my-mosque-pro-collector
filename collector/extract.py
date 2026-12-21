@@ -103,10 +103,35 @@ def site_addresses(soup) -> list[str]:
     return list(dict.fromkeys(found))[:3]
 
 
+OFFSET = re.compile(r"^\s*\+\s*(\d{1,2})\s*min(?:ute)?s?\.?\s*$", re.I)
+
+
+def expand_offsets(soup) -> None:
+    """A My-Masjid screen can show the congregation as minutes after the adhan: "Dhuhr | 12:13 | +10 min | 12:13
+    (tomorrow)". Read as it stands, the only clock times are START times (Torbay, 21 Dec 2026: they were about to be
+    taken as jamaat). Write the real time instead: 12:23. Only within one row, from the time just before the offset."""
+    for node in soup.find_all(string=OFFSET):
+        row = node.find_parent(["ul", "tr"])
+        if row is None:
+            continue
+        before = None
+        for s in row.find_all(string=True):
+            if s is node:
+                break
+            m = re.search(r"(?<!\d)(\d{1,2}):(\d{2})(?!\d)", s)
+            if m:
+                before = (int(m.group(1)), int(m.group(2)))
+        if before is None:
+            continue
+        total = before[0] * 60 + before[1] + int(OFFSET.match(node).group(1))
+        node.replace_with(f"{total // 60 % 24}:{total % 60:02d}")
+
+
 def page_text(html: bytes, base_url: str, today: date | None = None) -> tuple[str, list[str]]:
     """Visible text of an HTML page (tables kept as rows) and links to timetable files."""
     soup = BeautifulSoup(html, "html.parser")
     addresses = site_addresses(soup)
+    expand_offsets(soup)
     body_len = len((soup.body or soup).get_text(" ", strip=True)) or 1
     for form in soup.find_all("form"):
         # ASP.NET WebForms sites wrap the WHOLE page in one <form> (dawatulig.org.uk/Timetable.aspx: the

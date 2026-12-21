@@ -724,3 +724,47 @@ def test_profile_opens_the_salah_times_page(monkeypatch):
     monkeypatch.setattr(fetch, "render", lambda u: times if "salah-times" in u else home)
     _, combined, _ = P.site_pages({"name": "Samr Centre", "town": "Ilford"}, "https://m.org/")
     assert "Jummah Salah: 13:30" in combined
+
+
+MYMASJID = (b'<html><body><div id="salah"><ul><li>Fajr</li><li><div>6:32</div></li><li><div>+20 min</div></li><li class="hg">6:32</li></ul>'
+            b'<ul><li>Dhuhr</li><li><div>12:53</div></li><li><div> +10 min </div></li><li class="hg">12:53</li></ul>'
+            b'<ul><li>Maghrib</li><li><div>16:13</div></li><li><div>+0 min</div></li><li class="hg">16:13</li></ul>'
+            b'<ul><li>Isha</li><li><div>17:54</div></li><li><div>19:00</div></li><li class="hg">17:55</li></ul></div>'
+            b'<p>Iqamah is +10 min after adhan</p><p>+5 min</p></body></html>')
+
+
+def test_iqamah_shown_as_minutes_after_adhan_becomes_a_real_time():
+    # Torbay's My-Masjid screen: the only clock times on it were start times, nearly saved as jamaat
+    from collector.recipes import soup_of
+    text, _ = page_text(MYMASJID, "https://time.my-masjid.com/timingscreen/x")
+    assert "Fajr\n6:32\n6:52\n6:32" in text and "12:53\n13:03\n12:53" in text and "16:13\n16:13\n16:13" in text
+    assert "17:54\n19:00\n17:55" in text                      # fixed iqamah times are left alone
+    assert "+5 min" in text and "Iqamah is +10 min" in text    # not in a prayer row: untouched
+    assert soup_of(MYMASJID).select("ul")[1].select("li")[2].get_text(strip=True) == "13:03"
+
+
+def test_jumuah_printed_on_the_timetable_pdf(monkeypatch):
+    # abuzahra.org: the site never says when Jumu'ah is; its December timetable PDF does
+    from datetime import date
+    from collector import fetch, profile as P
+    today = date(2026, 12, 21)
+    for t in ("www.m.org\nJUMU’AH PRAYERS: 1PM\nFajr", "Jummah Khutbah: 13:00", "First Khutbah First Salah\n12:15 PM 12:45 PM"):
+        assert P.PDF_JUMUAH.search(t), t
+    for t in ("21 Fri 6.11 8.24", "Jumu'ah is held here every week", "Friday 25 Dec 6:45"):
+        assert not P.PDF_JUMUAH.search(t), t
+    pdf = "https://m.org/files/Prayer_Times_December_2026.pdf"
+
+    def pages(m, start, extra=None, render=None, timetable_pdfs=None):
+        timetable_pdfs.append(pdf)
+        return [], "", []
+    monkeypatch.setattr(P, "site_pages", pages)
+    monkeypatch.setattr(fetch, "get", lambda u: (b"%PDF", "application/pdf", ""))
+    monkeypatch.setattr(P, "pdf_tables", lambda d: ([], "JUMU’AH PRAYERS: 1PM"))
+    read = []
+    monkeypatch.setattr(P, "read_poster", lambda m, u, r, t: read.append(u) or {"slots": [{"name": "Jumu'ah", "jamaat": "13:00", "khutbah": None}]})
+    f = P.read_profile({"name": "M", "jumuah": None}, "https://m.org/", None, None, today)
+    assert read == [pdf] and f["jumuah"]["url"] == pdf and f["jumuah"]["slots"][0]["jamaat"] == "13:00"
+    # nothing about Jumu'ah in the file: no AI call
+    monkeypatch.setattr(P, "pdf_tables", lambda d: ([], "1 Tue 5.53 8.02 11.57"))
+    read.clear()
+    assert P.read_profile({"name": "M", "jumuah": None}, "https://m.org/", None, None, today)["jumuah"] is None and not read

@@ -51,6 +51,8 @@ def soup_of(html: bytes | str) -> BeautifulSoup:
     soup = BeautifulSoup(html, "lxml")
     for tag in soup(["script", "style", "noscript", "svg", "template"]):
         tag.decompose()
+    from .extract import expand_offsets
+    expand_offsets(soup)
     return soup
 
 

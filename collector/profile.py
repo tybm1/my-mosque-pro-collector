@@ -24,7 +24,7 @@ from urllib.parse import urljoin, urlparse
 
 from . import config, fetch
 from .extract import CLOCK, TIMETABLE_PAGE, Reader, page_text, where
-from .recipes import soup_of
+from .recipes import old_file_year, pdf_tables, soup_of
 from .learn import screen_host
 
 PROFILE_WORDS = re.compile(r"jum[u']?'?[a]?h?|jumm?ah|jumu|friday|khutb|sister|women|ladies|female|facilit|wudu|wudhu|"
@@ -132,10 +132,11 @@ def same_page(a: str | None, b: str | None) -> bool:
 
 
 def site_pages(m: dict, start: str, extra: list[str] | None = None, render_first: bool = False,
-               render: list[str] | None = None):
+               render: list[str] | None = None, timetable_pdfs: list[str] | None = None):
     """([(url, relevant text)], combined text, [Jumu'ah poster/PDF urls]) for the home page, the
     mosque's timetable page and the most relevant linked pages. Pages in `render` (the timetable page
-    when its times only appear in a browser) are always opened in a browser."""
+    when its times only appear in a browser) are always opened in a browser. `timetable_pdfs`, if given,
+    collects the timetable PDFs linked from those pages."""
     site = urlparse(start).netloc.lower().removeprefix("www.")
     got, queue, seen, media = [], [start] + [u for u in (extra or []) if u and not same_page(u, start)], set(), []
     while queue and len(got) < MAX_PAGES:
@@ -159,16 +160,18 @@ def site_pages(m: dict, start: str, extra: list[str] | None = None, render_first
                 url = moved
         if "html" not in ctype:
             continue
-        text, _ = page_text(body, url)
+        text, files = page_text(body, url)
         jum_lines = [l for l in text.split("\n") if JUM.search(l)]
         needs_browser = len(text) < 400 or render_first or (jum_lines and not HAS_TIME.search(relevant(text))) or \
             any(same_page(url, r) or same_page(asked, r) for r in (render or []))
         if needs_browser:                         # page fills in its content with JavaScript
             try:
                 body = fetch.render(url)
-                text, _ = page_text(body, url)
+                text, files = page_text(body, url)
             except (fetch.Blocked, fetch.FetchError):
                 pass
+        if timetable_pdfs is not None:
+            timetable_pdfs += [f for f in files if re.search(r"\.pdf(\?|$)", f, re.I) and f not in timetable_pdfs]
         # Jumu'ah times posted as a poster image or PDF
         for tag in soup_of(body).find_all(["img", "a"]):
             src = tag.get("src") or tag.get("href") or ""
@@ -207,7 +210,21 @@ def site_pages(m: dict, start: str, extra: list[str] | None = None, render_first
     return got, combined, media[:3]
 
 
-POSTER_PROMPT = """This image/PDF is from the website of a UK mosque ({name}). If it shows Friday (Jumu'ah) prayer times,
+def pdf_mentions_jumuah(url: str, today) -> bool:
+    """A timetable PDF that prints Jumu'ah next to a time ("JUMU'AH PRAYERS: 1PM"), found without AI."""
+    if old_file_year(url, today):
+        return False
+    try:
+        data, _, _ = fetch.get(url)
+        return bool(PDF_JUMUAH.search(pdf_tables(data)[1] or ""))
+    except Exception:                            # refused, missing or broken file: nothing to read
+        return False
+
+
+PDF_JUMUAH = re.compile(r"(?i)\b(?:j[uo]mm?[uo]?['’‘ʿ`]?a?h?|khutbah?)\b[^\n]{0,60}?(?:\n[^\n]{0,40}?)?(?<![\d:.])\d{1,2}(?:[:.]\d{2}|\s*[ap]\.?m)")
+
+
+POSTER_PROMPT = """This image/PDF is from the website of a UK mosque ({name}). If it covers several mosques, use only this one's times. If it shows Friday (Jumu'ah) prayer times,
 return ONLY JSON {{"slots": [{{"name": "1st Jumu'ah", "khutbah": "13:15", "jamaat": "13:30"}}], "note": null}}; if the times change
 with the clocks, give the ones that apply on {today}. If it shows no Jumu'ah times return {{"slots": []}}."""
 
@@ -258,7 +275,8 @@ def read_profile(m: dict, start: str, reader: Reader, last_hash: str | None, tod
                  timetable_url: str | None = None, render_timetable: bool = False) -> dict:
     """Returns fields to save on the mosque (may be just profile_checked_at when nothing changed)."""
     now = datetime.now(timezone.utc).isoformat()
-    pages, text, media = site_pages(m, start, [timetable_url] if timetable_url else None,
+    pdfs = []
+    pages, text, media = site_pages(m, start, [timetable_url] if timetable_url else None, timetable_pdfs=pdfs,
                                     render=[timetable_url] if render_timetable and timetable_url else None)
     if render_timetable and timetable_url and not any(same_page(u, timetable_url) for u, _ in pages):
         try:
@@ -269,14 +287,18 @@ def read_profile(m: dict, start: str, reader: Reader, last_hash: str | None, tod
         except (fetch.Blocked, fetch.FetchError):
             pass
     h = hashlib.sha256((re.sub(r"\b\d{1,2}:\d{2}:\d{2}\b", "", text) + "|".join(media)).encode()).hexdigest()
-    if not text.strip():
+    # Many timetable PDFs carry the Jumu'ah time under the table while the website itself never says it
+    # (abuzahra.org: "JUMU'AH PRAYERS: 1PM"). A new month's file has a new address, so it is looked at again.
+    if m.get("jumuah") is None and pdfs:
+        h = hashlib.sha256((h + "|".join(sorted(pdfs)[:4])).encode()).hexdigest()
+    if not text.strip() and not pdfs:
         return {"profile_checked_at": now, "profile_hash": h}
     if h == last_hash and not (m.get("jumuah") is None and "jumuah" in m and JUMUAH_TIME.search(text)):
         return {"profile_checked_at": now}
     # Same text, but no Jumu'ah stored although the text shows one next to a time: ask again. One empty
     # answer used to lock in "none" for good (Mitcham 439: "Jumma Salah: First Salah: 12:15 PM" on the
     # homepage since at least 2 Dec, unread until 7 Dec because the page hash never changed).
-    ans = reader.ask(PROMPT.format(name=m["name"], where=where(m), today=today, text=text), max_tokens=800)
+    ans = reader.ask(PROMPT.format(name=m["name"], where=where(m), today=today, text=text), max_tokens=800) if text.strip() else {}
     src = urlparse(start).netloc.lower().removeprefix("www.")
     fields = {"profile_checked_at": now, "profile_at": now, "profile_hash": h, "profile_src": src}
     j = clean_jumuah(ans.get("jumuah"))
@@ -287,6 +309,11 @@ def read_profile(m: dict, start: str, reader: Reader, last_hash: str | None, tod
             if j:
                 poster = u
                 break
+    if not j:
+        for u in [u for u in pdfs[:4] if u not in media and pdf_mentions_jumuah(u, today)][:1]:
+            j = read_poster(m, u, reader, today)
+            if j:
+                poster = u
     jum_url = next((u for u, t in pages if re.search(r"jum|friday|khutb", urlparse(u).path, re.I)), None) or \
         next((u for u, t in pages if re.search(r"khutb|jamaa?t", t, re.I) and re.search(r"jum|friday", t, re.I)), start)
     fields["jumuah"] = {**j, "src": src, "url": poster or jum_url, "at": now[:10]} if j else None
