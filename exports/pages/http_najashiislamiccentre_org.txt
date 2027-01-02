@@ -1,0 +1,7 @@
+URL: http://najashiislamiccentre.org
+
+===== plain: failed — HTTPConnectionPool(host='najashiislamiccentre.org', port=80): Max retries exceeded with url: / (Caused by NameResolutionError("HTTPConnection(host='najashiislamiccentre.org', port=80): Failed to resol =====
+
+===== rendered: failed — browser could not load the page (Page.goto: net::ERR_NAME_NOT_RESOLVED at http://najashiislamiccentre.org/
+Call log:
+  - navigating t) =====

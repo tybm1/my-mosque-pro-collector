@@ -1,0 +1,33 @@
+URL: https://www.sthelensmosque.co.uk
+
+===== plain =====
+New website coming soon
+St Helens Mosque – Iman Trust
+19 Elton Head Rd, Saint Helens WA9 5AU
+mymnsthelens@gmail.com
+or
+07856 039289
+Time Table PDF File For August 2026.
+New website coming soon...
+
+--- links ---
+Time-Table-August-2026.pdf
+https://cdn.jsdelivr.net/npm/bootstrap@4.6.0/dist/css/bootstrap.min.css
+mailto:mymnsthelens@gmail.com
+tel:07856039289
+
+===== rendered =====
+New website coming soon
+St Helens Mosque – Iman Trust
+19 Elton Head Rd, Saint Helens WA9 5AU
+mymnsthelens@gmail.com
+or
+07856 039289
+Time Table PDF File For August 2026.
+New website coming soon...
+
+--- links ---
+Time-Table-August-2026.pdf
+https://cdn.jsdelivr.net/npm/bootstrap@4.6.0/dist/css/bootstrap.min.css
+mailto:mymnsthelens@gmail.com
+tel:07856039289
